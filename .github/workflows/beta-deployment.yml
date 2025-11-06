@@ -6,9 +6,9 @@ name: GLOOZ Beta Deployment
 
 on:
   push:
-    branches: [ main, beta ]
+    branches: [ main, beta, master ]
   pull_request:
-    branches: [ main, beta ]
+    branches: [ main, beta, master ]
 
 env:
   # Environment variables
