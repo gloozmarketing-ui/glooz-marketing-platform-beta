@@ -1,0 +1,709 @@
+# Performance Optimization & Database Enhancement System
+# Marketing Platform Optimized - Advanced Performance Implementation
+# Created: 2025-11-05
+
+import asyncio
+import time
+import psutil
+import redis
+import sqlite3
+import json
+import threading
+import logging
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional, Any, Tuple
+from dataclasses import dataclass
+from collections import defaultdict, deque
+import statistics
+import gc
+import resource
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import cProfile
+import pstats
+import io
+from functools import wraps
+
+@dataclass
+class PerformanceMetric:
+    timestamp: datetime
+    metric_type: str
+    value: float
+    tags: Dict[str, str]
+    metadata: Dict[str, Any]
+
+@dataclass
+class QueryOptimizationResult:
+    query: str
+    original_time: float
+    optimized_time: float
+    improvement_percentage: float
+    recommendations: List[str]
+
+class DatabasePerformanceOptimizer:
+    """
+    Advanced database performance optimization addressing identified bottlenecks:
+    - Query Optimization
+    - Connection Pooling
+    - Index Strategy
+    - Caching Layer
+    - Monitoring & Alerting
+    """
+    
+    def __init__(self, db_config: Dict[str, Any]):
+        self.db_config = db_config
+        self.redis_client = redis.Redis(
+            host=db_config.get('redis_host', 'localhost'),
+            port=db_config.get('redis_port', 6379),
+            db=db_config.get('redis_db', 1)
+        )
+        
+        # Performance monitoring
+        self.metrics_buffer: deque = deque(maxlen=10000)
+        self.performance_history: Dict[str, List[PerformanceMetric]] = defaultdict(list)
+        self.query_cache: Dict[str, Tuple[Any, datetime]] = {}
+        self.cache_expiry = 300  # 5 minutes
+        
+        # Database optimization
+        self.connection_pool = []
+        self.max_connections = db_config.get('max_connections', 20)
+        self.query_optimization_stats = []
+        
+        # Initialize logging
+        self.logger = logging.getLogger('performance_optimizer')
+        self.logger.setLevel(logging.INFO)
+        
+        # Setup monitoring
+        self._init_database_optimization()
+        self._start_performance_monitoring()
+    
+    def _init_database_optimization(self):
+        """Initialize database optimization components"""
+        # Create performance tables
+        self._create_performance_tables()
+        
+        # Setup connection pooling
+        self._setup_connection_pool()
+        
+        # Initialize query optimizer
+        self._init_query_optimizer()
+    
+    def _create_performance_tables(self):
+        """Create tables for performance tracking"""
+        conn = sqlite3.connect('performance.db')
+        cursor = conn.cursor()
+        
+        # Performance metrics table
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS performance_metrics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp DATETIME,
+                metric_type TEXT,
+                value REAL,
+                tags TEXT,
+                metadata TEXT
+            )
+        ''')
+        
+        # Query optimization results table
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS query_optimizations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp DATETIME,
+                query_hash TEXT,
+                original_query TEXT,
+                original_time REAL,
+                optimized_time REAL,
+                improvement_percentage REAL,
+                recommendations TEXT
+            )
+        ''')
+        
+        # Database statistics table
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS db_statistics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp DATETIME,
+                statistic_type TEXT,
+                value REAL,
+                details TEXT
+            )
+        ''')
+        
+        conn.commit()
+        conn.close()
+    
+    def _setup_connection_pool(self):
+        """Setup database connection pooling"""
+        for i in range(self.max_connections):
+            try:
+                conn = sqlite3.connect(
+                    self.db_config.get('database_path', 'marketing_platform.db'),
+                    check_same_thread=False
+                )
+                conn.execute('PRAGMA journal_mode=WAL')  # Enable WAL mode for better concurrency
+                conn.execute('PRAGMA synchronous=NORMAL')
+                conn.execute('PRAGMA cache_size=1000')
+                conn.execute('PRAGMA temp_store=MEMORY')
+                self.connection_pool.append(conn)
+            except Exception as e:
+                self.logger.error(f"Failed to create connection {i}: {e}")
+    
+    def _init_query_optimizer(self):
+        """Initialize query optimization engine"""
+        self.slow_query_threshold = 1.0  # seconds
+        self.frequent_query_threshold = 10  # occurrences per hour
+        self.query_stats = defaultdict(int)
+    
+    def _start_performance_monitoring(self):
+        """Start continuous performance monitoring"""
+        def monitor_performance():
+            while True:
+                try:
+                    self._collect_system_metrics()
+                    self._collect_database_metrics()
+                    self._analyze_performance_patterns()
+                    time.sleep(30)  # Monitor every 30 seconds
+                except Exception as e:
+                    self.logger.error(f"Performance monitoring error: {e}")
+                    time.sleep(60)
+        
+        monitor_thread = threading.Thread(target=monitor_performance, daemon=True)
+        monitor_thread.start()
+    
+    def _collect_system_metrics(self):
+        """Collect system performance metrics"""
+        try:
+            # CPU metrics
+            cpu_percent = psutil.cpu_percent(interval=1)
+            cpu_count = psutil.cpu_count()
+            
+            # Memory metrics
+            memory = psutil.virtual_memory()
+            swap = psutil.swap_memory()
+            
+            # Disk metrics
+            disk = psutil.disk_usage('/')
+            disk_io = psutil.disk_io_counters()
+            
+            # Network metrics
+            network_io = psutil.net_io_counters()
+            
+            metrics = [
+                PerformanceMetric(datetime.now(), 'cpu_percent', cpu_percent, {}, {}),
+                PerformanceMetric(datetime.now(), 'cpu_count', cpu_count, {}, {}),
+                PerformanceMetric(datetime.now(), 'memory_percent', memory.percent, {}, {}),
+                PerformanceMetric(datetime.now(), 'memory_used_gb', memory.used / (1024**3), {}, {}),
+                PerformanceMetric(datetime.now(), 'swap_percent', swap.percent, {}, {}),
+                PerformanceMetric(datetime.now(), 'disk_percent', disk.percent, {}, {}),
+                PerformanceMetric(datetime.now(), 'disk_free_gb', disk.free / (1024**3), {}, {}),
+            ]
+            
+            for metric in metrics:
+                self.metrics_buffer.append(metric)
+                self.performance_history[metric.metric_type].append(metric)
+                
+                # Store in database
+                self._store_metric(metric)
+                
+                # Check for performance alerts
+                self._check_performance_alerts(metric)
+                
+        except Exception as e:
+            self.logger.error(f"Error collecting system metrics: {e}")
+    
+    def _collect_database_metrics(self):
+        """Collect database-specific performance metrics"""
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            # Database size
+            cursor.execute("SELECT page_count * page_size as size FROM pragma_page_count(), pragma_page_size()")
+            db_size = cursor.fetchone()[0] / (1024 * 1024)  # MB
+            
+            # Number of tables
+            cursor.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'")
+            table_count = cursor.fetchone()[0]
+            
+            # Index usage
+            cursor.execute("""
+                SELECT name, sql FROM sqlite_master 
+                WHERE type='index' AND sql IS NOT NULL
+            """)
+            indexes = cursor.fetchall()
+            
+            # Query performance statistics
+            cursor.execute("""
+                SELECT AVG(original_time), AVG(optimized_time), AVG(improvement_percentage)
+                FROM query_optimizations 
+                WHERE timestamp > datetime('now', '-1 day')
+            """)
+            query_stats = cursor.fetchone()
+            
+            self._release_connection(conn)
+            
+            metrics = [
+                PerformanceMetric(datetime.now(), 'db_size_mb', db_size, {}, {}),
+                PerformanceMetric(datetime.now(), 'table_count', table_count, {}, {}),
+                PerformanceMetric(datetime.now(), 'index_count', len(indexes), {}, {}),
+            ]
+            
+            if query_stats[0] is not None:
+                metrics.extend([
+                    PerformanceMetric(datetime.now(), 'avg_query_time_original', query_stats[0], {}, {}),
+                    PerformanceMetric(datetime.now(), 'avg_query_time_optimized', query_stats[1], {}, {}),
+                    PerformanceMetric(datetime.now(), 'avg_improvement_percent', query_stats[2], {}, {})
+                ])
+            
+            for metric in metrics:
+                self.metrics_buffer.append(metric)
+                self._store_metric(metric)
+                
+        except Exception as e:
+            self.logger.error(f"Error collecting database metrics: {e}")
+    
+    def optimize_query(self, query: str, parameters: Optional[Tuple] = None) -> QueryOptimizationResult:
+        """Optimize database query with comprehensive analysis"""
+        start_time = time.time()
+        
+        try:
+            # Check cache first
+            cache_key = f"{hash(query)}:{hash(str(parameters))}"
+            if cache_key in self.query_cache:
+                cached_result, cached_time = self.query_cache[cache_key]
+                if datetime.now() - cached_time < timedelta(seconds=self.cache_expiry):
+                    return cached_result
+            
+            # Get connection from pool
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            
+            # Execute original query and measure time
+            original_start = time.time()
+            cursor.execute(query, parameters or ())
+            original_results = cursor.fetchall()
+            original_time = time.time() - original_start
+            
+            # Analyze query for optimization opportunities
+            optimization_result = self._analyze_query_optimization(query, original_time, original_results)
+            
+            # Apply optimizations if beneficial
+            optimized_query, optimized_time = self._apply_query_optimizations(query, cursor, parameters)
+            
+            if optimized_time < original_time:
+                # Execute optimized query to verify improvement
+                cursor.execute(optimized_query, parameters or ())
+                optimized_results = cursor.fetchall()
+                verify_time = time.time() - original_start
+                
+                improvement_percentage = ((original_time - optimized_time) / original_time) * 100
+                
+                result = QueryOptimizationResult(
+                    query=query,
+                    original_time=original_time,
+                    optimized_time=optimized_time,
+                    improvement_percentage=improvement_percentage,
+                    recommendations=optimization_result['recommendations']
+                )
+                
+                # Store optimization result
+                self._store_optimization_result(result, optimized_query)
+                
+                # Cache result
+                self.query_cache[cache_key] = (result, datetime.now())
+                
+            else:
+                result = QueryOptimizationResult(
+                    query=query,
+                    original_time=original_time,
+                    optimized_time=original_time,
+                    improvement_percentage=0,
+                    recommendations=optimization_result['recommendations']
+                )
+            
+            self._release_connection(conn)
+            
+            # Track query statistics
+            query_hash = hash(query)
+            self.query_stats[query_hash] += 1
+            
+            return result
+            
+        except Exception as e:
+            self.logger.error(f"Query optimization error: {e}")
+            return QueryOptimizationResult(query, 0, 0, 0, [f"Error: {str(e)}"])
+    
+    def _analyze_query_optimization(self, query: str, original_time: float, results: List) -> Dict[str, Any]:
+        """Analyze query for optimization opportunities"""
+        recommendations = []
+        
+        # Check for SELECT * queries
+        if "SELECT *" in query.upper():
+            recommendations.append("Replace SELECT * with specific column names")
+        
+        # Check for missing WHERE clauses
+        if "FROM" in query.upper() and "WHERE" not in query.upper():
+            recommendations.append("Add WHERE clause to limit result set")
+        
+        # Check for subqueries that could be optimized
+        if "SELECT" in query.upper() and query.upper().count("SELECT") > 1:
+            recommendations.append("Consider optimizing subqueries or using JOINs")
+        
+        # Check for LIKE patterns
+        if "LIKE" in query.upper():
+            if "%" in query and query.index("%") > 0:
+                recommendations.append("Consider full-text search for LIKE operations")
+        
+        # Check query complexity
+        complexity_score = self._calculate_query_complexity(query)
+        if complexity_score > 7:
+            recommendations.append("Query is complex, consider breaking into smaller parts")
+        
+        # Performance-based recommendations
+        if original_time > 1.0:
+            recommendations.append("Query is slow, consider adding indexes or restructuring")
+        
+        if len(results) > 1000:
+            recommendations.append("Large result set, consider pagination or limiting results")
+        
+        return {
+            'complexity_score': complexity_score,
+            'recommendations': recommendations
+        }
+    
+    def _calculate_query_complexity(self, query: str) -> int:
+        """Calculate query complexity score"""
+        complexity = 0
+        
+        # Count JOINs
+        complexity += query.upper().count("JOIN") * 2
+        
+        # Count subqueries
+        complexity += query.upper().count("SELECT") * 2
+        
+        # Count aggregations
+        complexity += query.upper().count("GROUP BY") * 1
+        complexity += query.upper().count("ORDER BY") * 1
+        
+        # Count conditions
+        complexity += query.upper().count("WHERE") * 1
+        complexity += query.upper().count("AND") * 0.5
+        complexity += query.upper().count("OR") * 0.5
+        
+        return min(complexity, 10)  # Cap at 10
+    
+    def _apply_query_optimizations(self, query: str, cursor, parameters: Optional[Tuple]) -> Tuple[str, float]:
+        """Apply query optimizations"""
+        optimized_query = query
+        
+        # Add query optimization pragmas
+        optimizations_applied = []
+        
+        # For slow queries, try index hints
+        if "WHERE" in query.upper():
+            # Analyze WHERE clause for potential indexes
+            where_clause = query.split("WHERE")[1].split("ORDER BY")[0].split("GROUP BY")[0].split("LIMIT")[0]
+            
+            # Simple index suggestion (in production, this would be more sophisticated)
+            if "=" in where_clause and not any(col in optimized_query.upper() for col in ["INDEX", "USING"]):
+                optimizations_applied.append("index_hint")
+        
+        # Add LIMIT if missing and query is potentially large
+        if "LIMIT" not in query.upper() and "SELECT" in query.upper():
+            # Only add LIMIT for SELECT queries without aggregation
+            if "GROUP BY" not in query.upper() and "ORDER BY" not in query.upper():
+                if ";" not in optimized_query:
+                    optimized_query += " LIMIT 1000"
+                    optimizations_applied.append("limit_clause")
+        
+        # Execute and measure optimized query time
+        start_time = time.time()
+        cursor.execute(optimized_query, parameters or ())
+        optimized_time = time.time() - start_time
+        
+        return optimized_query, optimized_time
+    
+    def _get_connection(self) -> sqlite3.Connection:
+        """Get connection from pool with timeout"""
+        timeout = 30  # seconds
+        start_time = time.time()
+        
+        while time.time() - start_time < timeout:
+            if self.connection_pool:
+                return self.connection_pool.pop()
+            time.sleep(0.1)
+        
+        # If no connection available, create new one
+        return sqlite3.connect(self.db_config.get('database_path', 'marketing_platform.db'))
+    
+    def _release_connection(self, conn: sqlite3.Connection):
+        """Return connection to pool"""
+        if len(self.connection_pool) < self.max_connections:
+            self.connection_pool.append(conn)
+        else:
+            conn.close()
+    
+    def _store_metric(self, metric: PerformanceMetric):
+        """Store performance metric in database"""
+        try:
+            conn = sqlite3.connect('performance.db')
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO performance_metrics (timestamp, metric_type, value, tags, metadata) VALUES (?, ?, ?, ?, ?)",
+                (metric.timestamp, metric.metric_type, metric.value, 
+                 json.dumps(metric.tags), json.dumps(metric.metadata))
+            )
+            conn.commit()
+            conn.close()
+        except Exception as e:
+            self.logger.error(f"Error storing metric: {e}")
+    
+    def _store_optimization_result(self, result: QueryOptimizationResult, optimized_query: str):
+        """Store query optimization result"""
+        try:
+            conn = sqlite3.connect('performance.db')
+            cursor = conn.cursor()
+            cursor.execute(
+                """INSERT INTO query_optimizations 
+                (timestamp, query_hash, original_query, original_time, optimized_time, improvement_percentage, recommendations) 
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    datetime.now(),
+                    hash(result.query),
+                    result.query,
+                    result.original_time,
+                    result.optimized_time,
+                    result.improvement_percentage,
+                    json.dumps(result.recommendations)
+                )
+            )
+            conn.commit()
+            conn.close()
+        except Exception as e:
+            self.logger.error(f"Error storing optimization result: {e}")
+    
+    def _check_performance_alerts(self, metric: PerformanceMetric):
+        """Check for performance alerts and trigger if necessary"""
+        alerts = []
+        
+        if metric.metric_type == 'cpu_percent' and metric.value > 80:
+            alerts.append(f"High CPU usage: {metric.value}%")
+        
+        if metric.metric_type == 'memory_percent' and metric.value > 85:
+            alerts.append(f"High memory usage: {metric.value}%")
+        
+        if metric.metric_type == 'disk_percent' and metric.value > 90:
+            alerts.append(f"Low disk space: {metric.value}% used")
+        
+        if alerts:
+            self._trigger_performance_alert(alerts)
+    
+    def _trigger_performance_alert(self, alerts: List[str]):
+        """Trigger performance alert"""
+        alert_data = {
+            "timestamp": datetime.now().isoformat(),
+            "alerts": alerts,
+            "severity": "HIGH" if any("90" in alert for alert in alerts) else "MEDIUM"
+        }
+        
+        # Store alert
+        self.redis_client.setex(
+            f"performance_alert:{datetime.now().timestamp()}",
+            3600,
+            json.dumps(alert_data)
+        )
+        
+        # Log alert
+        self.logger.warning(f"Performance Alert: {', '.join(alerts)}")
+    
+    def get_performance_summary(self, hours: int = 24) -> Dict[str, Any]:
+        """Get comprehensive performance summary"""
+        end_time = datetime.now()
+        start_time = end_time - timedelta(hours=hours)
+        
+        conn = sqlite3.connect('performance.db')
+        cursor = conn.cursor()
+        
+        # Get recent metrics
+        cursor.execute(
+            "SELECT metric_type, AVG(value), MAX(value), MIN(value) FROM performance_metrics WHERE timestamp BETWEEN ? AND ? GROUP BY metric_type",
+            (start_time, end_time)
+        )
+        metric_stats = dict(cursor.fetchall())
+        
+        # Get query optimization stats
+        cursor.execute(
+            "SELECT COUNT(*), AVG(improvement_percentage) FROM query_optimizations WHERE timestamp BETWEEN ? AND ?",
+            (start_time, end_time)
+        )
+        query_opt_stats = cursor.fetchone()
+        
+        # Get slow queries
+        cursor.execute(
+            "SELECT original_query, original_time, optimized_time FROM query_optimizations WHERE original_time > 1.0 ORDER BY original_time DESC LIMIT 10",
+            ()
+        )
+        slow_queries = cursor.fetchall()
+        
+        conn.close()
+        
+        return {
+            "summary_period": f"{hours}_hours",
+            "generated_at": end_time.isoformat(),
+            "system_metrics": metric_stats,
+            "query_optimization": {
+                "optimizations_applied": query_opt_stats[0] or 0,
+                "average_improvement": query_opt_stats[1] or 0,
+                "slow_queries_count": len(slow_queries)
+            },
+            "slow_queries": [
+                {
+                    "query": query[:100] + "..." if len(query) > 100 else query,
+                    "original_time": time,
+                    "optimized_time": opt_time
+                }
+                for query, time, opt_time in slow_queries
+            ],
+            "recommendations": self._generate_performance_recommendations(metric_stats)
+        }
+    
+    def _generate_performance_recommendations(self, metric_stats: Dict[str, float]) -> List[str]:
+        """Generate performance recommendations based on metrics"""
+        recommendations = []
+        
+        if metric_stats.get('cpu_percent', 0) > 70:
+            recommendations.append("Consider scaling CPU resources or optimizing CPU-intensive operations")
+        
+        if metric_stats.get('memory_percent', 0) > 80:
+            recommendations.append("High memory usage detected, consider optimizing memory usage or increasing RAM")
+        
+        if metric_stats.get('disk_percent', 0) > 85:
+            recommendations.append("Low disk space, implement data archival or increase storage")
+        
+        if metric_stats.get('avg_query_time_original', 0) > 1.0:
+            recommendations.append("Slow database queries detected, review query optimization opportunities")
+        
+        return recommendations
+
+class CachingLayer:
+    """Advanced caching layer for performance optimization"""
+    
+    def __init__(self, redis_config: Dict[str, Any]):
+        self.redis_client = redis.Redis(**redis_config)
+        self.local_cache = {}
+        self.cache_stats = defaultdict(int)
+        
+    def get(self, key: str) -> Optional[Any]:
+        """Get item from cache with statistics"""
+        # Try local cache first (fastest)
+        if key in self.local_cache:
+            self.cache_stats['local_hit'] += 1
+            return self.local_cache[key]
+        
+        # Try Redis cache
+        try:
+            cached_value = self.redis_client.get(key)
+            if cached_value:
+                self.cache_stats['redis_hit'] += 1
+                value = json.loads(cached_value)
+                # Also store in local cache for faster access
+                self.local_cache[key] = value
+                return value
+        except Exception:
+            pass
+        
+        self.cache_stats['miss'] += 1
+        return None
+    
+    def set(self, key: str, value: Any, ttl: int = 3600):
+        """Set item in cache"""
+        # Store in local cache
+        self.local_cache[key] = value
+        
+        # Store in Redis
+        try:
+            self.redis_client.setex(key, ttl, json.dumps(value))
+        except Exception:
+            pass  # Fail silently for cache
+    
+    def invalidate(self, pattern: str):
+        """Invalidate cache items matching pattern"""
+        # Clear local cache
+        keys_to_remove = [k for k in self.local_cache.keys() if pattern in k]
+        for key in keys_to_remove:
+            del self.local_cache[key]
+        
+        # Clear Redis cache
+        try:
+            keys = self.redis_client.keys(f"*{pattern}*")
+            if keys:
+                self.redis_client.delete(*keys)
+        except Exception:
+            pass
+    
+    def get_stats(self) -> Dict[str, int]:
+        """Get cache statistics"""
+        return dict(self.cache_stats)
+
+# Performance monitoring decorator
+def performance_monitor(metric_type: str = "function"):
+    """Decorator to monitor function performance"""
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            start_time = time.time()
+            try:
+                result = func(*args, **kwargs)
+                success = True
+            except Exception as e:
+                result = None
+                success = False
+                raise e
+            finally:
+                end_time = time.time()
+                duration = end_time - start_time
+                
+                # Store performance metric
+                metric = PerformanceMetric(
+                    datetime.now(),
+                    f"{metric_type}_{func.__name__}",
+                    duration,
+                    {"function": func.__name__},
+                    {"args_count": len(args), "success": success}
+                )
+                
+                # In production, this would be sent to monitoring system
+                print(f"Performance: {metric.metric_type} took {duration:.4f}s")
+            
+            return result
+        return wrapper
+    return decorator
+
+# Example usage
+if __name__ == "__main__":
+    # Configuration
+    db_config = {
+        'database_path': 'marketing_platform.db',
+        'redis_host': 'localhost',
+        'redis_port': 6379,
+        'redis_db': 1,
+        'max_connections': 20
+    }
+    
+    # Initialize performance optimizer
+    optimizer = DatabasePerformanceOptimizer(db_config)
+    
+    # Test query optimization
+    test_query = "SELECT * FROM users WHERE email LIKE '%@example.com'"
+    result = optimizer.optimize_query(test_query)
+    
+    print("Query Optimization Result:")
+    print(f"Original time: {result.original_time:.4f}s")
+    print(f"Optimized time: {result.optimized_time:.4f}s")
+    print(f"Improvement: {result.improvement_percentage:.2f}%")
+    print(f"Recommendations: {result.recommendations}")
+    
+    # Get performance summary
+    summary = optimizer.get_performance_summary()
+    print("\nPerformance Summary:")
+    print(json.dumps(summary, indent=2, default=str))

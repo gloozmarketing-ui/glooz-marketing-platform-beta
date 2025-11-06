@@ -1,0 +1,24 @@
+"""
+GLOOZ Admin System - Multi-Tenant Enterprise Admin Platform
+
+Dieses Modul implementiert die umfassende Admin-Funktionalität für GLOOZ
+mit Multi-Tenant-Support, erweiterten Analytics und Produktions-Deployment-Features.
+"""
+
+from .models import AdminUser, AdminRole, Tenant, SystemMetrics, DeploymentHistory
+from .routes import admin_router
+from .services import AdminService
+from .security import AdminSecurity
+from .monitoring import AdminMonitoring
+
+__all__ = [
+    "AdminUser",
+    "AdminRole", 
+    "Tenant",
+    "SystemMetrics",
+    "DeploymentHistory",
+    "admin_router",
+    "AdminService",
+    "AdminSecurity",
+    "AdminMonitoring"
+]

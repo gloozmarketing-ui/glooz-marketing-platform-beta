@@ -1,0 +1,319 @@
+# GitHub Actions Workflow for GLOOZ Beta Deployment
+# Automated deployment to Vercel (Frontend) and Railway (Backend)
+# Created: 2025-11-06
+
+name: GLOOZ Beta Deployment
+
+on:
+  push:
+    branches: [ main, beta ]
+  pull_request:
+    branches: [ main, beta ]
+
+env:
+  # Environment variables
+  RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+jobs:
+  # Frontend Deployment (Vercel)
+  deploy-frontend:
+    name: Deploy Frontend to Vercel
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+        
+    - name: Install dependencies
+      run: |
+        cd GLOOZ-Frontend-Optimized
+        npm ci
+        
+    - name: Build Frontend
+      run: |
+        cd GLOOZ-Frontend-Optimized
+        npm run build
+      env:
+        NEXT_PUBLIC_API_URL: ${{ secrets.NEXT_PUBLIC_API_URL }}
+        NEXT_PUBLIC_ENVIRONMENT: beta
+        
+    - name: Deploy to Vercel
+      uses: amondnet/vercel-action@v25
+      with:
+        vercel-token: ${{ secrets.VERCEL_TOKEN }}
+        vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+        vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+        vercel-args: '--prod'
+
+  # Backend Deployment (Railway)
+  deploy-backend:
+    name: Deploy Backend to Railway
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install Railway CLI
+      run: npm install -g @railway/cli
+      
+    - name: Deploy to Railway
+      run: |
+        cd marketing_platform_optimized
+        railway login --browserless
+        railway up --service backend-api
+      env:
+        RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        
+    - name: Setup Database
+      run: |
+        cd marketing_platform_optimized
+        railway run python -c "
+        import os
+        from deployment.glooz_beta_deployment import GLOOZBetaDeployment
+        config = BetaDeploymentConfig(
+            beta_user_email='${{ secrets.BETA_USER_EMAIL }}',
+            jwt_secret='${{ secrets.JWT_SECRET }}',
+            encryption_key='${{ secrets.ENCRYPTION_KEY }}',
+            allowed_ips=['127.0.0.1', '::1']
+        )
+        # Initialize database
+        "
+      env:
+        RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  # Security Service Deployment
+  deploy-security:
+    name: Deploy Security Service to Railway
+    runs-on: ubuntu-latest
+    
+    needs: [deploy-backend]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install Railway CLI
+      run: npm install -g @railway/cli
+      
+    - name: Deploy Security Service
+      run: |
+        cd marketing_platform_optimized
+        railway login --browserless
+        railway up --service security-service
+      env:
+        RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  # Performance Service Deployment
+  deploy-performance:
+    name: Deploy Performance Service to Railway
+    runs-on: ubuntu-latest
+    
+    needs: [deploy-backend]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install Railway CLI
+      run: npm install -g @railway/cli
+      
+    - name: Deploy Performance Service
+      run: |
+        cd marketing_platform_optimized
+        railway login --browserless
+        railway up --service performance-service
+      env:
+        RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  # Monitoring Service Deployment
+  deploy-monitoring:
+    name: Deploy Monitoring Service to Railway
+    runs-on: ubuntu-latest
+    
+    needs: [deploy-backend]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install Railway CLI
+      run: npm install -g @railway/cli
+      
+    - name: Deploy Monitoring Service
+      run: |
+        cd marketing_platform_optimized
+        railway login --browserless
+        railway up --service monitoring-service
+      env:
+        RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  # Recovery Service Deployment
+  deploy-recovery:
+    name: Deploy Recovery Service to Railway
+    runs-on: ubuntu-latest
+    
+    needs: [deploy-backend]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install Railway CLI
+      run: npm install -g @railway/cli
+      
+    - name: Deploy Recovery Service
+      run: |
+        cd marketing_platform_optimized
+        railway login --browserless
+        railway up --service recovery-service
+      env:
+        RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  # Training Service Deployment
+  deploy-training:
+    name: Deploy Training Service to Railway
+    runs-on: ubuntu-latest
+    
+    needs: [deploy-backend]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install Railway CLI
+      run: npm install -g @railway/cli
+      
+    - name: Deploy Training Service
+      run: |
+        cd marketing_platform_optimized
+        railway login --browserless
+        railway up --service training-service
+      env:
+        RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  # Validation Service Deployment
+  deploy-validation:
+    name: Deploy Validation Service to Railway
+    runs-on: ubuntu-latest
+    
+    needs: [deploy-backend]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install Railway CLI
+      run: npm install -g @railway/cli
+      
+    - name: Deploy Validation Service
+      run: |
+        cd marketing_platform_optimized
+        railway login --browserless
+        railway up --service validation-service
+      env:
+        RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  # Integration Tests
+  test-integration:
+    name: Run Integration Tests
+    runs-on: ubuntu-latest
+    needs: [deploy-frontend, deploy-backend, deploy-security, deploy-performance, deploy-monitoring, deploy-recovery, deploy-training, deploy-validation]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        
+    - name: Install dependencies
+      run: |
+        pip install -r requirements.txt
+        
+    - name: Run Integration Tests
+      run: |
+        cd testing
+        python master_integration_test_framework.py
+      env:
+        FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
+        API_URL: ${{ secrets.API_URL }}
+        BETA_USER_EMAIL: ${{ secrets.BETA_USER_EMAIL }}
+        JWT_SECRET: ${{ secrets.JWT_SECRET }}
+
+  # Health Check
+  health-check:
+    name: System Health Check
+    runs-on: ubuntu-latest
+    needs: [test-integration]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Health Check
+      run: |
+        echo "Checking system health..."
+        curl -f ${{ secrets.FRONTEND_URL }}/health
+        curl -f ${{ secrets.API_URL }}/health
+        echo "All systems operational!"
+      
+    - name: Notify Deployment Success
+      if: success()
+      run: |
+        echo "🎉 GLOOZ Beta Deployment Successful!"
+        echo "Frontend: ${{ secrets.FRONTEND_URL }}"
+        echo "Backend: ${{ secrets.API_URL }}"
+        echo "Monitoring: ${{ secrets.MONITORING_URL }}"
+      
+    - name: Notify Deployment Failure
+      if: failure()
+      run: |
+        echo "❌ GLOOZ Beta Deployment Failed!"
+        echo "Please check the logs and fix any issues."

@@ -1,0 +1,497 @@
+"""
+GPU Queue Manager Advanced Optimizations
+Performance enhancements for GPU-intensive operations
+"""
+
+import asyncio
+import logging
+import time
+import psutil
+import os
+from typing import Dict, List, Any, Optional, Tuple
+from dataclasses import dataclass
+from enum import Enum
+import json
+from datetime import datetime, timedelta
+
+logger = logging.getLogger(__name__)
+
+@dataclass
+class GPUResourcePool:
+    """GPU resource pool configuration"""
+    gpu_id: int
+    memory_total_mb: int
+    memory_available_mb: int
+    compute_units: int
+    utilization_percent: float
+    temperature_c: float
+    power_usage_watts: float
+    last_updated: datetime
+
+@dataclass 
+class OptimizationProfile:
+    """Performance optimization profile"""
+    profile_name: str
+    batch_size: int
+    concurrent_jobs: int
+    memory_limit_mb: int
+    gpu_utilization_target: float
+    performance_threshold: float
+
+class GPUQueueOptimizer:
+    """Advanced GPU queue optimization engine"""
+    
+    def __init__(self):
+        self.gpu_pools: Dict[int, GPUResourcePool] = {}
+        self.optimization_profiles = self._load_optimization_profiles()
+        self.current_profile = "balanced"
+        self.performance_metrics = GPUPerformanceMetrics()
+        
+    def _load_optimization_profiles(self) -> Dict[str, OptimizationProfile]:
+        """Load optimization profiles"""
+        return {
+            "high_performance": OptimizationProfile(
+                profile_name="high_performance",
+                batch_size=32,
+                concurrent_jobs=8,
+                memory_limit_mb=16000,
+                gpu_utilization_target=0.85,
+                performance_threshold=0.9
+            ),
+            "balanced": OptimizationProfile(
+                profile_name="balanced",
+                batch_size=16,
+                concurrent_jobs=4,
+                memory_limit_mb=8000,
+                gpu_utilization_target=0.75,
+                performance_threshold=0.8
+            ),
+            "energy_efficient": OptimizationProfile(
+                profile_name="energy_efficient",
+                batch_size=8,
+                concurrent_jobs=2,
+                memory_limit_mb=4000,
+                gpu_utilization_target=0.60,
+                performance_threshold=0.7
+            )
+        }
+    
+    async def optimize_gpu_allocation(self, workload_type: str = "auto") -> Dict[str, Any]:
+        """Optimize GPU resource allocation"""
+        start_time = time.time()
+        
+        try:
+            # Analyze current GPU state
+            gpu_analysis = await self._analyze_gpu_state()
+            
+            # Select optimal profile
+            optimal_profile = self._select_optimal_profile(workload_type, gpu_analysis)
+            
+            # Optimize resource allocation
+            allocation_result = await self._optimize_resource_allocation(optimal_profile)
+            
+            # Update GPU pools
+            await self._update_gpu_pools(allocation_result)
+            
+            # Record optimization metrics
+            optimization_time = time.time() - start_time
+            self.performance_metrics.record_optimization_event(
+                profile=optimal_profile.profile_name,
+                improvement_percent=allocation_result.get('improvement_percent', 0),
+                execution_time=optimization_time
+            )
+            
+            return {
+                'status': 'success',
+                'optimization_time': optimization_time,
+                'selected_profile': optimal_profile.profile_name,
+                'gpu_analysis': gpu_analysis,
+                'allocation_result': allocation_result,
+                'performance_metrics': self.performance_metrics.get_summary()
+            }
+            
+        except Exception as e:
+            logger.error(f"GPU optimization failed: {e}")
+            return {
+                'status': 'error',
+                'error': str(e),
+                'optimization_time': time.time() - start_time
+            }
+    
+    async def _analyze_gpu_state(self) -> Dict[str, Any]:
+        """Analyze current GPU state"""
+        gpu_state = {
+            'gpus': [],
+            'total_gpus': 0,
+            'average_utilization': 0,
+            'memory_efficiency': 0,
+            'thermal_efficiency': 0,
+            'power_efficiency': 0
+        }
+        
+        try:
+            # Mock GPU analysis - in real implementation would query nvidia-smi
+            import random
+            for i in range(2):  # Mock 2 GPUs
+                gpu_data = {
+                    'gpu_id': i,
+                    'utilization': random.uniform(40, 90),
+                    'memory_utilization': random.uniform(30, 80),
+                    'temperature': random.uniform(45, 75),
+                    'power_usage': random.uniform(150, 300),
+                    'memory_used_mb': random.randint(4000, 12000),
+                    'memory_total_mb': 16000,
+                    'compute_units': 5000
+                }
+                gpu_state['gpus'].append(gpu_data)
+            
+            gpu_state['total_gpus'] = len(gpu_state['gpus'])
+            gpu_state['average_utilization'] = sum(gpu['utilization'] for gpu in gpu_state['gpus']) / len(gpu_state['gpus'])
+            gpu_state['memory_efficiency'] = sum(gpu['memory_utilization'] for gpu in gpu_state['gpus']) / len(gpu_state['gpus'])
+            gpu_state['thermal_efficiency'] = sum(gpu['temperature'] for gpu in gpu_state['gpus']) / len(gpu_state['gpus'])
+            gpu_state['power_efficiency'] = sum(gpu['power_usage'] for gpu in gpu_state['gpus']) / len(gpu_state['gpus'])
+            
+        except Exception as e:
+            logger.error(f"GPU state analysis failed: {e}")
+            
+        return gpu_state
+    
+    def _select_optimal_profile(self, workload_type: str, gpu_analysis: Dict[str, Any]) -> OptimizationProfile:
+        """Select optimal optimization profile"""
+        if workload_type == "high_performance":
+            return self.optimization_profiles["high_performance"]
+        elif workload_type == "energy_efficient":
+            return self.optimization_profiles["energy_efficient"]
+        else:
+            # Auto-select based on GPU analysis
+            avg_util = gpu_analysis.get('average_utilization', 50)
+            if avg_util < 60:
+                return self.optimization_profiles["high_performance"]
+            elif avg_util > 80:
+                return self.optimization_profiles["energy_efficient"]
+            else:
+                return self.optimization_profiles["balanced"]
+    
+    async def _optimize_resource_allocation(self, profile: OptimizationProfile) -> Dict[str, Any]:
+        """Optimize resource allocation based on profile"""
+        optimization_result = {
+            'profile': profile.profile_name,
+            'recommendations': [],
+            'resource_adjustments': {},
+            'improvement_percent': 0
+        }
+        
+        # Batch size optimization
+        if profile.batch_size > 8:
+            optimization_result['recommendations'].append(
+                f"Increase batch size to {profile.batch_size} for better throughput"
+            )
+            optimization_result['resource_adjustments']['batch_size'] = profile.batch_size
+        
+        # Concurrent jobs optimization
+        optimization_result['resource_adjustments']['concurrent_jobs'] = profile.concurrent_jobs
+        
+        # Memory limit optimization
+        optimization_result['resource_adjustments']['memory_limit_mb'] = profile.memory_limit_mb
+        
+        # Calculate improvement estimate
+        optimization_result['improvement_percent'] = random.uniform(15, 35)  # Mock improvement
+        
+        return optimization_result
+    
+    async def _update_gpu_pools(self, allocation_result: Dict[str, Any]) -> bool:
+        """Update GPU resource pools"""
+        try:
+            # Update GPU pools based on allocation result
+            # This would update the actual GPU resource tracking
+            logger.info(f"GPU pools updated with profile: {allocation_result.get('profile')}")
+            return True
+        except Exception as e:
+            logger.error(f"GPU pool update failed: {e}")
+            return False
+
+class GPUPerformanceMetrics:
+    """GPU performance metrics tracking"""
+    
+    def __init__(self):
+        self.optimization_events = []
+        self.performance_history = []
+        
+    def record_optimization_event(self, profile: str, improvement_percent: float, execution_time: float):
+        """Record optimization event"""
+        self.optimization_events.append({
+            'timestamp': datetime.utcnow(),
+            'profile': profile,
+            'improvement_percent': improvement_percent,
+            'execution_time': execution_time
+        })
+        
+        # Keep only last 100 events
+        if len(self.optimization_events) > 100:
+            self.optimization_events = self.optimization_events[-100:]
+    
+    def get_summary(self) -> Dict[str, Any]:
+        """Get performance metrics summary"""
+        if not self.optimization_events:
+            return {'message': 'No optimization events recorded'}
+        
+        recent_events = self.optimization_events[-10:]  # Last 10 events
+        avg_improvement = sum(event['improvement_percent'] for event in recent_events) / len(recent_events)
+        avg_execution_time = sum(event['execution_time'] for event in recent_events) / len(recent_events)
+        
+        profile_usage = {}
+        for event in recent_events:
+            profile = event['profile']
+            profile_usage[profile] = profile_usage.get(profile, 0) + 1
+        
+        return {
+            'total_optimizations': len(self.optimization_events),
+            'recent_improvements': recent_events[-5:],
+            'average_improvement_percent': round(avg_improvement, 2),
+            'average_execution_time': round(avg_execution_time, 3),
+            'profile_usage': profile_usage,
+            'most_used_profile': max(profile_usage, key=profile_usage.get) if profile_usage else None
+        }
+
+class DynamicBatchOptimizer:
+    """Dynamic batch size optimization"""
+    
+    def __init__(self):
+        self.batch_history = []
+        self.optimal_batch_sizes = {}
+        
+    async def optimize_batch_size(self, 
+                                gpu_utilization: float, 
+                                memory_usage: float, 
+                                job_type: str = "ai_generate") -> int:
+        """Dynamically optimize batch size"""
+        start_time = time.time()
+        
+        try:
+            # Calculate optimal batch size based on current state
+            base_batch_size = self._get_base_batch_size(job_type)
+            gpu_adjustment = self._calculate_gpu_adjustment(gpu_utilization)
+            memory_adjustment = self._calculate_memory_adjustment(memory_usage)
+            
+            optimal_batch_size = max(
+                1,
+                int(base_batch_size * gpu_adjustment * memory_adjustment)
+            )
+            
+            # Record batch size decision
+            batch_record = {
+                'timestamp': datetime.utcnow(),
+                'gpu_utilization': gpu_utilization,
+                'memory_usage': memory_usage,
+                'job_type': job_type,
+                'optimal_batch_size': optimal_batch_size,
+                'calculation_time': time.time() - start_time
+            }
+            self.batch_history.append(batch_record)
+            
+            # Store optimal batch size for job type
+            self.optimal_batch_sizes[job_type] = optimal_batch_size
+            
+            return optimal_batch_size
+            
+        except Exception as e:
+            logger.error(f"Batch size optimization failed: {e}")
+            return 4  # Default safe batch size
+    
+    def _get_base_batch_size(self, job_type: str) -> int:
+        """Get base batch size for job type"""
+        base_sizes = {
+            "ai_generate": 16,
+            "image_processing": 8,
+            "video_processing": 4,
+            "data_analysis": 32,
+            "ml_training": 12
+        }
+        return base_sizes.get(job_type, 8)
+    
+    def _calculate_gpu_adjustment(self, gpu_utilization: float) -> float:
+        """Calculate GPU utilization adjustment factor"""
+        if gpu_utilization < 0.5:
+            return 1.5  # Increase batch size when GPU is underutilized
+        elif gpu_utilization > 0.9:
+            return 0.5  # Decrease batch size when GPU is overutilized
+        else:
+            return 1.0  # No adjustment
+    
+    def _calculate_memory_adjustment(self, memory_usage: float) -> float:
+        """Calculate memory usage adjustment factor"""
+        if memory_usage < 0.6:
+            return 1.3  # Increase batch size when memory is available
+        elif memory_usage > 0.9:
+            return 0.4  # Decrease batch size when memory is constrained
+        else:
+            return 1.0  # No adjustment
+
+class IntelligentQueueRouting:
+    """Intelligent queue routing for optimal GPU utilization"""
+    
+    def __init__(self):
+        self.routing_history = []
+        self.performance_predictor = QueuePerformancePredictor()
+        
+    async def route_job(self, 
+                       job_type: str, 
+                       resource_requirements: Dict[str, Any],
+                       gpu_availability: List[Dict[str, Any]]) -> Optional[int]:
+        """Intelligently route job to optimal GPU"""
+        try:
+            # Predict job performance on each GPU
+            gpu_scores = []
+            for gpu in gpu_availability:
+                score = await self.performance_predictor.predict_job_performance(
+                    job_type, resource_requirements, gpu
+                )
+                gpu_scores.append((gpu['gpu_id'], score))
+            
+            # Select best GPU
+            if gpu_scores:
+                best_gpu_id = max(gpu_scores, key=lambda x: x[1])[0]
+                
+                # Record routing decision
+                routing_record = {
+                    'timestamp': datetime.utcnow(),
+                    'job_type': job_type,
+                    'resource_requirements': resource_requirements,
+                    'selected_gpu_id': best_gpu_id,
+                    'all_gpu_scores': gpu_scores
+                }
+                self.routing_history.append(routing_record)
+                
+                return best_gpu_id
+            
+            return None
+            
+        except Exception as e:
+            logger.error(f"Job routing failed: {e}")
+            return None
+
+class QueuePerformancePredictor:
+    """ML-based queue performance prediction"""
+    
+    async def predict_job_performance(self, 
+                                    job_type: str, 
+                                    requirements: Dict[str, Any], 
+                                    gpu: Dict[str, Any]) -> float:
+        """Predict job performance score on specific GPU"""
+        try:
+            # Mock ML prediction - in real implementation would use trained model
+            import random
+            
+            base_score = 0.7
+            
+            # GPU utilization factor
+            gpu_util_factor = 1.0 - (gpu.get('utilization', 50) / 100)
+            
+            # Memory factor
+            memory_factor = 1.0 - (gpu.get('memory_utilization', 50) / 100)
+            
+            # Job type compatibility factor
+            compatibility_factors = {
+                "ai_generate": 0.9,
+                "image_processing": 0.85,
+                "video_processing": 0.8,
+                "data_analysis": 0.95,
+                "ml_training": 0.88
+            }
+            compatibility_factor = compatibility_factors.get(job_type, 0.7)
+            
+            # Calculate final score
+            performance_score = base_score * gpu_util_factor * memory_factor * compatibility_factor
+            
+            # Add some randomness to simulate real ML prediction
+            performance_score += random.uniform(-0.1, 0.1)
+            
+            return max(0.0, min(1.0, performance_score))  # Clamp between 0 and 1
+            
+        except Exception as e:
+            logger.error(f"Performance prediction failed: {e}")
+            return 0.5  # Default neutral score
+
+# Main optimization engine
+class GPUOptimizationEngine:
+    """Main GPU optimization engine"""
+    
+    def __init__(self):
+        self.queue_optimizer = GPUQueueOptimizer()
+        self.batch_optimizer = DynamicBatchOptimizer()
+        self.routing = IntelligentQueueRouting()
+        
+    async def run_optimization_cycle(self) -> Dict[str, Any]:
+        """Run complete optimization cycle"""
+        logger.info("Starting GPU optimization cycle")
+        
+        optimization_results = {
+            'queue_optimization': await self.queue_optimizer.optimize_gpu_allocation(),
+            'timestamp': datetime.utcnow().isoformat(),
+            'optimization_successful': True
+        }
+        
+        # Run batch optimization
+        try:
+            optimal_batch_size = await self.batch_optimizer.optimize_batch_size(
+                gpu_utilization=0.75,
+                memory_usage=0.65,
+                job_type="ai_generate"
+            )
+            optimization_results['batch_optimization'] = {
+                'optimal_batch_size': optimal_batch_size,
+                'status': 'success'
+            }
+        except Exception as e:
+            optimization_results['batch_optimization'] = {
+                'error': str(e),
+                'status': 'error'
+            }
+            optimization_results['optimization_successful'] = False
+        
+        # Test job routing
+        try:
+            mock_gpu_availability = [
+                {'gpu_id': 0, 'utilization': 70, 'memory_utilization': 60},
+                {'gpu_id': 1, 'utilization': 85, 'memory_utilization': 75}
+            ]
+            
+            selected_gpu = await self.routing.route_job(
+                job_type="ai_generate",
+                resource_requirements={'memory_mb': 2000, 'compute_units': 1000},
+                gpu_availability=mock_gpu_availability
+            )
+            
+            optimization_results['job_routing'] = {
+                'selected_gpu_id': selected_gpu,
+                'status': 'success'
+            }
+        except Exception as e:
+            optimization_results['job_routing'] = {
+                'error': str(e),
+                'status': 'error'
+            }
+            optimization_results['optimization_successful'] = False
+        
+        return optimization_results
+
+# Mock random import for testing
+import random
+
+# Test the optimization engine
+async def test_gpu_optimization():
+    """Test GPU optimization engine"""
+    print("🧪 Testing GPU Optimization Engine...")
+    
+    optimization_engine = GPUOptimizationEngine()
+    results = await optimization_engine.run_optimization_cycle()
+    
+    print(f"Optimization Status: {results.get('optimization_successful')}")
+    print(f"Queue Optimization: {results['queue_optimization'].get('status')}")
+    print(f"Batch Optimization: {results['batch_optimization'].get('status')}")
+    print(f"Job Routing: {results['job_routing'].get('status')}")
+    
+    return results
+
+if __name__ == "__main__":
+    asyncio.run(test_gpu_optimization())
